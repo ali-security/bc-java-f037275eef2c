@@ -1,3 +1,36 @@
 language: java
-jdk:
-  - openjdk8
+# The Gradle 9.1 build needs JDK 25 (prov/tls compileJava25Java use options.release = 25,
+# see docs/claude/build-and-test.md and ci/test.sh), which Travis' jdk: switcher cannot
+# provision - install Temurin 25 in before_install instead.
+dist: jammy
+
+env:
+  global:
+    - JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF8
+    - BC_TEST_DATA_TAG=r1rv87
+  # The full upstream test aggregate (root build.gradle `test`), split into jobs that fit the
+  # Travis time limit. core is split on its pqc suites via the build's own -PexcludeTests.
+  jobs:
+    - SEAL_GRADLE_ARGS="-PexcludeTests=org.bouncycastle.pqc* :core:test"
+    - SEAL_GRADLE_ARGS=":core:test --tests org.bouncycastle.pqc*"
+    - SEAL_GRADLE_ARGS=":prov:test"
+    - SEAL_GRADLE_ARGS=":util:test :pkix:test :pg:test :pgsc:test"
+    - SEAL_GRADLE_ARGS=":tls:test :tls-klog:test :mls:test :mail:test :jmail:test"
+
+before_install:
+  - mkdir -p "$HOME/seal-jdk25"
+  - curl -fsSL "https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse?project=jdk" | tar -xz -C "$HOME/seal-jdk25" --strip-components=1
+  - export JAVA_HOME="$HOME/seal-jdk25" && export PATH="$JAVA_HOME/bin:$PATH"
+  - unset BC_JDK8 BC_JDK11 BC_JDK17 BC_JDK21 BC_JDK25
+  - java -version
+  # Test vectors live in the separate bcgit/bc-test-data repo; TestResourceFinder walks up from
+  # the working directory for a directory named bc-test-data, so unpack it beside the checkout.
+  - mkdir -p "$TRAVIS_BUILD_DIR/../bc-test-data"
+  - curl -fsSL "https://codeload.github.com/bcgit/bc-test-data/tar.gz/refs/tags/$BC_TEST_DATA_TAG" | tar -xz -C "$TRAVIS_BUILD_DIR/../bc-test-data" --strip-components=1
+  - df -h "$TRAVIS_BUILD_DIR"
+
+install: true
+
+script:
+  - (while sleep 300; do echo "seal keepalive $(date -u +%H:%M:%S)"; done) &
+  - set -f; ./gradlew --no-daemon --console=plain -s --init-script ci/seal-init.gradle $SEAL_GRADLE_ARGS

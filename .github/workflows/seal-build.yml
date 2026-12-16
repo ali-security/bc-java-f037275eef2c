@@ -1,0 +1,30 @@
+name: seal-build
+
+# Build-and-pack only: the test suite runs on the Travis legs (.travis.yml).
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Gradle 9.1 build requires JDK 25 (compileJava25Java, see ci/test.sh).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Build bcprov jar
+        env:
+          JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF8
+        run: ./gradlew --no-daemon --console=plain -s --init-script ci/seal-init.gradle :prov:jar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcprov-jdk18on
+          path: prov/build/libs/bcprov-jdk18on-*.jar
+          if-no-files-found: error

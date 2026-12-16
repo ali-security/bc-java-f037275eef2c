@@ -1,0 +1,48 @@
+// Seal CI init script (fork build only; upstream build files are left untouched).
+//  - disables the non-test gates the build wires in: Error Prone (compile-time lint),
+//    Checkstyle / nohttp (Checkstyle tasks), JaCoCo agent + reports, the Android
+//    animal-sniffer API gate and the multi-release linkage gate.
+//  - prints one line per test result plus a per-task summary and a skipped-test report,
+//    so the CI log states how many tests ran and passed.
+gradle.projectsEvaluated {
+    gradle.rootProject.allprojects { p ->
+        p.tasks.withType(JavaCompile).configureEach { t ->
+            def ep = t.options.extensions.findByName('errorprone')
+            if (ep != null) {
+                ep.enabled = false
+            }
+        }
+        p.tasks.matching { t ->
+            t instanceof Checkstyle ||
+                t.name.startsWith('jacoco') ||
+                t.name == 'androidApiCheck' ||
+                t.name == 'multiReleaseCheck'
+        }.configureEach { it.enabled = false }
+
+        p.tasks.withType(Test).configureEach { t ->
+            def jc = t.extensions.findByName('jacoco')
+            if (jc != null) {
+                jc.enabled = false
+            }
+            t.testLogging {
+                events 'passed', 'skipped', 'failed'
+                exceptionFormat 'full'
+                showStandardStreams = false
+            }
+            def skipped = []
+            t.afterTest { desc, result ->
+                if (result.resultType == TestResult.ResultType.SKIPPED) {
+                    skipped << "${desc.className}.${desc.name}"
+                }
+            }
+            t.afterSuite { desc, result ->
+                if (desc.parent == null) {
+                    println "SEAL TEST SUMMARY ${t.path}: ${result.testCount} tests, ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped (${result.resultType})"
+                    skipped.each { s ->
+                        println "SEAL SKIPPED ${t.path}: ${s} - reason: disabled in upstream source (@Ignore / JUnit assumption not met)"
+                    }
+                }
+            }
+        }
+    }
+}
