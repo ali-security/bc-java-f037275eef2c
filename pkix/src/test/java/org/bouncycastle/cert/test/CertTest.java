@@ -4397,13 +4397,7 @@ public class CertTest
         isTrue(MiscObjectIdentifiers.id_composite_key.equals(crt.getSubjectPublicKeyInfo().getAlgorithm().getAlgorithm()));
         isTrue(null == crt.getSubjectPublicKeyInfo().getAlgorithm().getParameters());
 
-        KeyFactory kFact = KeyFactory.getInstance("Composite", BC);
-
-        CompositePublicKey pubKey = (CompositePublicKey)kFact.generatePublic(new X509EncodedKeySpec(compPub.getEncoded()));
-        CompositePrivateKey privKey = (CompositePrivateKey)kFact.generatePrivate(new PKCS8EncodedKeySpec(compPrivKey.getEncoded()));
-
-        isTrue(pubKey.equals(compPub));
-        isTrue(privKey.equals(compPrivKey));
+        checkGenericCompositeKeyNotDecoded(compPub, compPrivKey);
     }
 
     private void checkCompositeCertificateVerify()
@@ -4486,9 +4480,9 @@ public class CertTest
         }
 
         //
-        // check verifies with contained key
+        // the contained key is a legacy generic composite one, which is no longer decoded
         //
-        cert.verify(cert.getPublicKey());
+        isTrue(null == cert.getPublicKey());
 
         ByteArrayInputStream bIn = new ByteArrayInputStream(cert.getEncoded());
         CertificateFactory fact = CertificateFactory.getInstance("X.509", BC);
@@ -4500,13 +4494,34 @@ public class CertTest
         isTrue(MiscObjectIdentifiers.id_composite_key.equals(crt.getSubjectPublicKeyInfo().getAlgorithm().getAlgorithm()));
         isTrue(null == crt.getSubjectPublicKeyInfo().getAlgorithm().getParameters());
 
+        checkGenericCompositeKeyNotDecoded(compPub, compPrivKey);
+    }
+
+    // a legacy generic composite key can still be built and encoded, but is no longer decoded
+    private void checkGenericCompositeKeyNotDecoded(CompositePublicKey compPub, CompositePrivateKey compPrivKey)
+        throws Exception
+    {
         KeyFactory kFact = KeyFactory.getInstance("Composite", BC);
 
-        CompositePublicKey pubKey = (CompositePublicKey)kFact.generatePublic(new X509EncodedKeySpec(compPub.getEncoded()));
-        CompositePrivateKey privKey = (CompositePrivateKey)kFact.generatePrivate(new PKCS8EncodedKeySpec(compPrivKey.getEncoded()));
+        try
+        {
+            kFact.generatePublic(new X509EncodedKeySpec(compPub.getEncoded()));
+            fail("legacy generic composite public key decoded");
+        }
+        catch (InvalidKeySpecException e)
+        {
+            isTrue(e.getMessage(), e.getMessage().indexOf("legacy generic composite keys are not supported") >= 0);
+        }
 
-        isTrue(pubKey.equals(compPub));
-        isTrue(privKey.equals(compPrivKey));
+        try
+        {
+            kFact.generatePrivate(new PKCS8EncodedKeySpec(compPrivKey.getEncoded()));
+            fail("legacy generic composite private key decoded");
+        }
+        catch (InvalidKeySpecException e)
+        {
+            isTrue(e.getMessage(), e.getMessage().indexOf("legacy generic composite keys are not supported") >= 0);
+        }
     }
 
     private void doGenSelfSignedCert(PrivateKey privKey, PublicKey pubKey, String[] algs, ASN1ObjectIdentifier[] oids)
